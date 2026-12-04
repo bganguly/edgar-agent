@@ -23,6 +23,8 @@ export default function ChatInterface() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [activeTools, setActiveTools] = useState<ToolCall[]>([]);
   const [elapsed, setElapsed] = useState(0);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [agentMessages, setAgentMessages] = useState<any[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -57,7 +59,11 @@ export default function ChatInterface() {
       const resp = await fetch("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, message: text }),
+        body: JSON.stringify({
+          session_id: sessionId,
+          message: text,
+          ...(agentMessages.length > 0 ? { messages: agentMessages } : {}),
+        }),
       });
 
       const reader = resp.body!.getReader();
@@ -90,6 +96,18 @@ export default function ChatInterface() {
               const tc: ToolCall = { tool: event.tool, input: event.input };
               collectedTools.push(tc);
               setActiveTools((prev) => [...prev, tc]);
+            } else if (event.type === "messages") {
+              setAgentMessages(event.messages || []);
+            } else if (event.type === "starting_fresh") {
+              setAgentMessages([]);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  role: "assistant" as const,
+                  content: "Starting fresh — the previous session was lost (server restarted). I'll begin a new conversation from here.",
+                  toolCalls: [],
+                },
+              ]);
             } else if (event.type === "session_id") {
               setSessionId(event.session_id);
             } else if (event.type === "error") {
