@@ -21,24 +21,32 @@ export default function App() {
         position: "sticky",
         top: 0,
         zIndex: 40,
-        padding: "10px 20px",
-        borderBottom: "1px solid #2d3748",
-        background: "#1a202c",
+        width: "100%",
+        height: "3.5rem",
+        display: "flex",
+        alignItems: "center",
+        padding: "0 1.25rem",
+        background: "rgba(15,15,19,0.9)",
+        backdropFilter: "blur(16px)",
+        WebkitBackdropFilter: "blur(16px)",
+        borderBottom: "1px solid rgba(255,255,255,0.08)",
+        flexShrink: 0,
       }}>
         <a
           href={PORTFOLIO_URL}
           onClick={handleBack}
-          style={{ fontSize: 11, color: "#718096", textDecoration: "none", display: "block", marginBottom: 6, transition: "color 0.15s" }}
-          onMouseEnter={e => (e.currentTarget.style.color = "#a5b4fc")}
-          onMouseLeave={e => (e.currentTarget.style.color = "#718096")}
-        >← Portfolio</a>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <span style={{ fontSize: "20px" }}>📊</span>
-          <span style={{ fontWeight: 600, fontSize: "16px" }}>EDGAR Agent</span>
-          <span style={{ color: "#718096", fontSize: "13px" }}>
-            — Ask anything about public companies using SEC 10-K filings
-          </span>
-        </div>
+          style={{ fontSize: "0.8125rem", color: "#a1a1aa", textDecoration: "none", display: "flex", alignItems: "center", gap: "0.4rem", transition: "color 0.15s" }}
+          onMouseEnter={e => (e.currentTarget.style.color = "#fff")}
+          onMouseLeave={e => (e.currentTarget.style.color = "#a1a1aa")}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M19 12H5M5 12l7-7M5 12l7 7" />
+          </svg>
+          Portfolio
+        </a>
+        <span style={{ flex: 1, textAlign: "center", fontWeight: 600, fontSize: "0.9375rem", color: "#e2e4ef" }}>
+          EDGAR Agent
+        </span>
       </header>
       <ChatInterface />
     </div>
