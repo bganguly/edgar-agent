@@ -18,6 +18,9 @@ export default function App() {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
       <header style={{
+        position: "sticky",
+        top: 0,
+        zIndex: 40,
         padding: "10px 20px",
         borderBottom: "1px solid #2d3748",
         background: "#1a202c",
