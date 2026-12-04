@@ -39,7 +39,7 @@ async def run_agent(messages: list[dict]) -> AsyncGenerator[str, None]:
                     if block.type == "tool_use":
                         yield json.dumps({"type": "tool_call", "tool": block.name, "input": block.input}) + "\n"
 
-                current_messages.append({"role": "assistant", "content": [b.model_dump() for b in response.content]})
+                current_messages.append({"role": "assistant", "content": [_serialize_block(b) for b in response.content]})
 
                 tool_results = []
                 for block in response.content:
@@ -65,13 +65,24 @@ async def run_agent(messages: list[dict]) -> AsyncGenerator[str, None]:
                         yield json.dumps({"type": "token", "text": text}) + "\n"
 
                 final = stream.get_final_message()
-                current_messages.append({"role": "assistant", "content": [b.model_dump() for b in final.content]})
+                current_messages.append({"role": "assistant", "content": [_serialize_block(b) for b in final.content]})
                 yield json.dumps({"type": "done", "messages": _serialize_messages(current_messages)}) + "\n"
                 return
 
     except Exception as exc:
         yield json.dumps({"type": "error", "message": str(exc)}) + "\n"
         return
+
+
+def _serialize_block(block) -> dict:
+    """Serialize a single content block to only the fields the API accepts as input."""
+    if block.type == "text":
+        return {"type": "text", "text": block.text}
+    if block.type == "tool_use":
+        return {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
+    if block.type == "thinking":
+        return {"type": "thinking", "thinking": block.thinking, "signature": block.signature}
+    return block.model_dump()
 
 
 def _serialize_messages(messages: list) -> list[dict]:
