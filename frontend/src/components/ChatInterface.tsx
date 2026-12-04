@@ -25,6 +25,9 @@ export default function ChatInterface() {
   const [elapsed, setElapsed] = useState(0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [agentMessages, setAgentMessages] = useState<any[]>([]);
+  const [inputHistory, setInputHistory] = useState<string[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const [draftInput, setDraftInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -49,6 +52,9 @@ export default function ChatInterface() {
     if (!text || loading) return;
 
     setInput("");
+    setInputHistory((prev) => [text, ...prev]);
+    setHistoryIndex(-1);
+    setDraftInput("");
     setLoading(true);
     setActiveTools([]);
 
@@ -239,7 +245,28 @@ export default function ChatInterface() {
       }}>
         <input
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => { setInput(e.target.value); setHistoryIndex(-1); }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (inputHistory.length === 0) return;
+              const next = historyIndex === -1 ? 0 : Math.min(historyIndex + 1, inputHistory.length - 1);
+              if (historyIndex === -1) setDraftInput(input);
+              setHistoryIndex(next);
+              setInput(inputHistory[next]);
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (historyIndex === -1) return;
+              const next = historyIndex - 1;
+              if (next === -1) {
+                setHistoryIndex(-1);
+                setInput(draftInput);
+              } else {
+                setHistoryIndex(next);
+                setInput(inputHistory[next]);
+              }
+            }
+          }}
           placeholder="Ask about a company's 10-K filing..."
           disabled={loading}
           style={{
