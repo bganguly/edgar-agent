@@ -65,19 +65,103 @@ _SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _ticker_cache: dict[str, str] = {}
 
 
+_tickers_data: dict = {}
+
+
+def _load_tickers_data() -> dict:
+    global _tickers_data
+    if _tickers_data:
+        return _tickers_data
+    try:
+        resp = httpx.get(_SEC_TICKERS_URL, headers=_HEADERS, timeout=15)
+        resp.raise_for_status()
+        _tickers_data = resp.json()
+    except Exception:
+        pass
+    return _tickers_data
+
+
 def _resolve_ticker_to_cik(ticker: str) -> str | None:
     """Return numeric CIK string for a ticker symbol, or None if not found."""
     ticker_upper = ticker.upper()
     if ticker_upper in _ticker_cache:
         return _ticker_cache[ticker_upper]
+    for entry in _load_tickers_data().values():
+        if entry.get("ticker", "").upper() == ticker_upper:
+            cik = str(entry["cik_str"])
+            _ticker_cache[ticker_upper] = cik
+            return cik
+    return None
+
+
+def _resolve_name_to_cik(company_name: str) -> str | None:
+    """Return numeric CIK for a company name via the SEC tickers JSON (best-match)."""
+    name_lower = company_name.lower()
+    best_cik: str | None = None
+    best_len = 0
+    for entry in _load_tickers_data().values():
+        title = entry.get("title", "").lower()
+        if name_lower in title and len(title) > best_len:
+            best_cik = str(entry["cik_str"])
+            best_len = len(title)
+        elif title in name_lower and len(title) > best_len:
+            best_cik = str(entry["cik_str"])
+            best_len = len(title)
+    return best_cik
+
+
+def _get_filings_by_cik(cik: str, form_type: str) -> list[str]:
+    """Use data.sec.gov/submissions/ to fetch recent filings for a known CIK."""
+    padded = cik.zfill(10)
+    resp = httpx.get(
+        f"https://data.sec.gov/submissions/CIK{padded}.json",
+        headers=_HEADERS,
+        timeout=15,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    name = data.get("name", "")
+    recent = data.get("filings", {}).get("recent", {})
+    forms = recent.get("form", [])
+    dates = recent.get("filingDate", [])
+    accessions = recent.get("accessionNumber", [])
+
+    results = []
+    for i, form in enumerate(forms):
+        if form != form_type:
+            continue
+        acc = accessions[i]
+        date = dates[i]
+        path = acc.replace("-", "")
+        index_url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{path}/{acc}-index.htm"
+        results.append(f"- {name} | {form_type} | Filed: {date} | URL: {index_url}")
+        if len(results) >= 5:
+            break
+    return results
+
+
+def _resolve_cik_via_browse(company_name: str) -> str | None:
+    """Find CIK by company name via browse-edgar (handles names not in tickers JSON)."""
     try:
-        resp = httpx.get(_SEC_TICKERS_URL, headers=_HEADERS, timeout=15)
-        resp.raise_for_status()
-        for entry in resp.json().values():
-            if entry.get("ticker", "").upper() == ticker_upper:
-                cik = str(entry["cik_str"])
-                _ticker_cache[ticker_upper] = cik
-                return cik
+        soup = _browse_edgar(company=company_name, form_type="10-K")
+        for row in soup.select("table.tableFile2 tr"):
+            cells = row.find_all("td")
+            if len(cells) < 2:
+                continue
+            link = cells[0].find("a")
+            if not link:
+                continue
+            href = link.get("href", "")
+            m = re.search(r'[Cc][Ii][Kk]=(\d+)', href)
+            if m:
+                return m.group(1).lstrip("0") or "0"
+        company_span = soup.find("span", class_="companyName")
+        if company_span:
+            a = company_span.find("a")
+            if a:
+                m = re.search(r'[Cc][Ii][Kk]=(\d+)', a.get("href", ""))
+                if m:
+                    return m.group(1).lstrip("0") or "0"
     except Exception:
         pass
     return None
@@ -94,6 +178,9 @@ def _normalize_edgar_url(href: str) -> str:
     return href
 
 
+_PRIMARY_FORM_TYPES = {"10-K", "10-K/A", "10-Q", "10-Q/A"}
+
+
 def _resolve_primary_document(index_url: str) -> str:
     """Given a -index.htm URL, fetch the filing index and return the primary HTM document URL."""
     try:
@@ -101,13 +188,11 @@ def _resolve_primary_document(index_url: str) -> str:
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "lxml")
 
-        # The filing index table lists documents; the primary document is the first
-        # row whose Type column matches 10-K (or 10-K/A).
         for row in soup.select("table tr"):
             cells = row.find_all("td")
             if len(cells) >= 4:
                 doc_type = cells[3].get_text(strip=True)
-                if doc_type in ("10-K", "10-K/A"):
+                if doc_type in _PRIMARY_FORM_TYPES:
                     link = cells[2].find("a")
                     if link and link.get("href"):
                         href = link["href"]
@@ -115,7 +200,6 @@ def _resolve_primary_document(index_url: str) -> str:
                             href = "https://www.sec.gov" + href
                         return _normalize_edgar_url(href)
 
-        # Fallback: first .htm link that is not the index itself
         base = index_url.rsplit("/", 1)[0]
         for a in soup.find_all("a", href=True):
             href = a["href"]
@@ -269,20 +353,25 @@ def _efts_search(company_name: str, form_type: str) -> list[str]:
 
 def search_edgar(company_name: str, form_type: str = "10-K") -> str:
     try:
-        # Primary: EFTS full-text search (reliable, returns structured data)
+        # 1. Resolve CIK: tickers JSON by name, then by ticker, then browse-edgar
+        cik = _resolve_name_to_cik(company_name) or _resolve_ticker_to_cik(company_name)
+        if not cik:
+            cik = _resolve_cik_via_browse(company_name)
+
+        # 2. If CIK known, use authoritative submissions API (always current)
+        if cik:
+            results = _get_filings_by_cik(cik, form_type)
+            if results:
+                return "\n".join(results)
+
+        # 3. Fallback: EFTS full-text search
         results = _efts_search(company_name, form_type)
+        if results:
+            return "\n".join(results)
 
-        if not results:
-            # Fallback: resolve as ticker → numeric CIK → browse-edgar
-            cik = _resolve_ticker_to_cik(company_name)
-            if cik:
-                soup = _browse_edgar(cik=cik, form_type=form_type)
-                results = _parse_filing_rows(soup, company_name, form_type)
-
-        if not results:
-            # Last resort: browse-edgar company name search
-            soup = _browse_edgar(company=company_name, form_type=form_type)
-            results = _parse_filing_rows(soup, company_name, form_type)
+        # 4. Last resort: browse-edgar by company name
+        soup = _browse_edgar(company=company_name, form_type=form_type)
+        results = _parse_filing_rows(soup, company_name, form_type)
     except Exception as e:
         return f"EDGAR search failed: {e}"
 
