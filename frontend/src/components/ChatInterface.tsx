@@ -92,7 +92,16 @@ export default function ChatInterface() {
               setActiveTools((prev) => [...prev, tc]);
             } else if (event.type === "session_id") {
               setSessionId(event.session_id);
-            } else if (event.type === "done") {
+            } else if (event.type === "error") {
+                              setMessages((prev) => {
+                                const next = [...prev];
+                                next[next.length - 1] = {
+                                  role: "assistant",
+                                  content: `Error: ${event.message}`,
+                                };
+                                return next;
+                              });
+                            } else if (event.type === "done") {
               setMessages((prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
