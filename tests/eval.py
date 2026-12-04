@@ -91,7 +91,7 @@ def judge_response(question: str, expected_themes: str, response: str) -> dict:
         response=response[:3000],
     )
     msg = client.messages.create(
-        model="claude-sonnet-5",
+        model="claude-sonnet-5-5",
         max_tokens=256,
         messages=[{"role": "user", "content": prompt}],
     )
