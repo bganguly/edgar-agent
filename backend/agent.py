@@ -54,18 +54,11 @@ async def run_agent(messages: list[dict]) -> AsyncGenerator[str, None]:
                 current_messages.append({"role": "user", "content": tool_results})
 
             else:
-                with _anthropic_client.messages.stream(
-                    model=ANTHROPIC_MODEL,
-                    max_tokens=4096,
-                    system=SYSTEM_PROMPT,
-                    tools=TOOL_DEFINITIONS,
-                    messages=current_messages,
-                ) as stream:
-                    for text in stream.text_stream:
-                        yield json.dumps({"type": "token", "text": text}) + "\n"
+                for block in response.content:
+                    if block.type == "text" and block.text:
+                        yield json.dumps({"type": "token", "text": block.text}) + "\n"
 
-                final = stream.get_final_message()
-                current_messages.append({"role": "assistant", "content": [_serialize_block(b) for b in final.content]})
+                current_messages.append({"role": "assistant", "content": [_serialize_block(b) for b in response.content]})
                 yield json.dumps({"type": "done", "messages": _serialize_messages(current_messages)}) + "\n"
                 return
 
