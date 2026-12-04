@@ -39,7 +39,7 @@ async def run_agent(messages: list[dict]) -> AsyncGenerator[str, None]:
                     if block.type == "tool_use":
                         yield json.dumps({"type": "tool_call", "tool": block.name, "input": block.input}) + "\n"
 
-                current_messages.append({"role": "assistant", "content": response.content})
+                current_messages.append({"role": "assistant", "content": [b.model_dump() for b in response.content]})
 
                 tool_results = []
                 for block in response.content:
@@ -65,7 +65,7 @@ async def run_agent(messages: list[dict]) -> AsyncGenerator[str, None]:
                         yield json.dumps({"type": "token", "text": text}) + "\n"
 
                 final = stream.get_final_message()
-                current_messages.append({"role": "assistant", "content": final.content})
+                current_messages.append({"role": "assistant", "content": [b.model_dump() for b in final.content]})
                 yield json.dumps({"type": "done", "messages": _serialize_messages(current_messages)}) + "\n"
                 return
 
